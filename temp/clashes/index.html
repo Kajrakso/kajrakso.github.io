@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clash Detection</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2430; --muted: #6b7380;
+    --border: #dde1e6; --accent: #2f6fde; --clash: #e0312d; --grid: #eceef1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border);
+           display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0 12px 0 0; }
+  header input { flex: 1; min-width: 240px; }
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; padding: 12px 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .draw { display: flex; flex-direction: column; min-height: 0; }
+  .canvas-wrap { flex: 1; min-height: 0; display: flex; justify-content: center; }
+  svg#canvas { height: 100%; max-width: 100%; aspect-ratio: 1; display: block; background: #fff; cursor: crosshair;
+               border: 1px solid var(--border); border-radius: 6px; user-select: none; }
+  .draw-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
+  .draw-foot .hint, .draw-foot .row { margin: 0; }
+  .side { min-height: 0; display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+  .side .card { display: flex; flex-direction: column; min-height: 0; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+  @media (max-width: 900px) {
+    body { overflow: auto; display: block; }
+    main { grid-template-columns: 1fr; }
+    svg#canvas { width: 100%; height: auto; }
+    .side { grid-template-rows: auto auto; }
+    .scroll { max-height: 50vh; }
+  }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  input, button { font: inherit; }
+  input[type=text], input[type=number] { padding: 6px 8px; border: 1px solid var(--border); border-radius: 5px; }
+  input[type=number] { width: 70px; }
+  button { padding: 7px 12px; border: 1px solid var(--border); background: #fff; border-radius: 5px; cursor: pointer; }
+  button:hover { background: #f0f2f5; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .bld { border: 1px solid var(--border); border-left: 5px solid; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+  .bld-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .bld-head input { width: 140px; font-weight: 600; }
+  .bld-z { display: flex; gap: 10px; margin-top: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+  .x { border: none; background: none; color: var(--muted); font-size: 18px; padding: 0 4px; }
+  #status { margin-top: 10px; font-size: 13px; }
+  .err { color: var(--clash); white-space: pre-wrap; }
+  .ok { color: #1a7f37; }
+  .clash { border: 1px solid #f3c2c0; background: #fff6f6; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; cursor: default; }
+  .clash.hl { outline: 2px solid var(--clash); }
+  .clash b { color: var(--clash); }
+  .muted { color: var(--muted); font-size: 13px; }
+  details { margin-top: 10px; }
+  pre { background: #f3f4f6; padding: 8px; border-radius: 5px; max-height: 260px; overflow: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Building clash detection</h1>
+  <label for="apiUrl" class="muted">API URL</label>
+  <input id="apiUrl" type="text" placeholder="https://your-api.example.com/v1/clashes">
+</header>
+
+<main>
+  <section class="card draw">
+    <h2>Draw buildings (top view)</h2>
+    <div class="canvas-wrap"><svg id="canvas"></svg></div>
+    <div class="draw-foot">
+      <p class="hint">Click to add corners. Click the first corner, double-click or <b>Enter</b> to close. <b>Esc</b> cancels.</p>
+      <div class="row">
+        <button id="loadSample">Load sample 1</button>
+        <button id="clearAll">Clear all</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="side">
+    <section class="card">
+      <h2>Buildings</h2>
+      <div id="buildings" class="scroll"><p class="muted">No buildings yet — draw one on the canvas.</p></div>
+      <div class="row">
+        <button id="compute" class="primary">Compute clashes</button>
+      </div>
+      <div id="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Clashes</h2>
+      <div class="scroll">
+        <div id="results"><p class="muted">Results appear here.</p></div>
+        <details><summary class="muted">Request / response JSON</summary>
+          <p class="muted">Request</p><pre id="reqJson"></pre>
+          <p class="muted">Response</p><pre id="resJson"></pre>
+        </details>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const GRID = 100;           // world units shown on canvas (0..GRID in x and y)
+const PAD = 6;              // padding in world units around grid
+const COLORS = ["#2f6fde", "#1a9e5b", "#e08a1a", "#8a3ffc", "#0f9fb5", "#c0388f", "#7a6a1f", "#4b5563"];
+const NS = "http://www.w3.org/2000/svg";
+
+const svg = document.getElementById("canvas");
+const apiInput = document.getElementById("apiUrl");
+
+let buildings = [];   // {id, elevation, height, coords:[[x,y],...] (open ring)}
+let draft = [];       // vertices of polygon being drawn
+let cursor = null;    // snapped mouse position
+let clashes = [];     // features from API
+let highlighted = -1;
+let nextId = 0;
+
+// --- persistence of API url (convenience only) ---
+try { apiInput.value = localStorage.getItem("clashApiUrl") || ""; } catch {}
+apiInput.addEventListener("change", () => { try { localStorage.setItem("clashApiUrl", apiInput.value.trim()); } catch {} });
+
+// --- coordinate transforms: world y grows up, svg y grows down ---
+svg.setAttribute("viewBox", `${-PAD} ${-PAD} ${GRID + 2 * PAD} ${GRID + 2 * PAD}`);
+const toSvg = ([x, y]) => [x, GRID - y];
+
+function eventToWorld(ev) {
+  const pt = svg.createSVGPoint();
+  pt.x = ev.clientX; pt.y = ev.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const x = Math.round(Math.min(GRID, Math.max(0, p.x)));
+  const y = Math.round(Math.min(GRID, Math.max(0, GRID - p.y)));
+  return [x, y];
+}
+
+function el(tag, attrs = {}, parent = svg) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent.appendChild(e);
+  return e;
+}
+const pts = ring => ring.map(toSvg).map(p => p.join(",")).join(" ");
+const color = i => COLORS[i % COLORS.length];
+
+// --- rendering ---
+function render() {
+  svg.innerHTML = "";
+  // grid
+  for (let i = 0; i <= GRID; i += 5) {
+    const major = i % 20 === 0;
+    const s = { stroke: major ? "#d5d9df" : "#eef0f3", "stroke-width": major ? 0.25 : 0.15 };
+    el("line", { x1: i, y1: 0, x2: i, y2: GRID, ...s });
+    el("line", { x1: 0, y1: i, x2: GRID, y2: i, ...s });
+    if (major) {
+      el("text", { x: i, y: GRID + 3.5, "font-size": 2.4, "text-anchor": "middle", fill: "#9aa1ab" }).textContent = i;
+      el("text", { x: -1.2, y: GRID - i + 0.8, "font-size": 2.4, "text-anchor": "end", fill: "#9aa1ab" }).textContent = i;
+    }
+  }
+  // buildings
+  buildings.forEach((b, i) => {
+    el("polygon", { points: pts(b.coords), fill: color(i), "fill-opacity": 0.18, stroke: color(i), "stroke-width": 0.5 });
+  });
+  // clashes
+  clashes.forEach((f, i) => {
+    for (const ring of f.geometry?.coordinates || []) {
+      el("polygon", {
+        points: pts(ring), fill: "#e0312d", "fill-opacity": i === highlighted ? 0.6 : 0.35,
+        stroke: "#e0312d", "stroke-width": i === highlighted ? 0.9 : 0.5, "stroke-dasharray": "1.2 0.8",
+      });
+    }
+  });
+  // labels on top
+  buildings.forEach((b, i) => {
+    const cx = b.coords.reduce((s, p) => s + p[0], 0) / b.coords.length;
+    const cy = b.coords.reduce((s, p) => s + p[1], 0) / b.coords.length;
+    const [sx, sy] = toSvg([cx, cy]);
+    const t = el("text", { x: sx, y: sy, "font-size": 2.8, "text-anchor": "middle", fill: color(i), "font-weight": 700,
+                           "paint-order": "stroke", stroke: "#fff", "stroke-width": 0.8 });
+    t.textContent = b.id;
+    const t2 = el("text", { x: sx, y: sy + 3.2, "font-size": 2.3, "text-anchor": "middle", fill: color(i),
+                            "paint-order": "stroke", stroke: "#fff", "stroke-width": 0.8 });
+    t2.textContent = `z ${b.elevation}–${b.elevation + b.height} m`;
+  });
+  // draft polygon
+  if (draft.length) {
+    const preview = cursor ? [...draft, cursor] : draft;
+    el("polyline", { points: pts(preview), fill: "none", stroke: "#111", "stroke-width": 0.4, "stroke-dasharray": "1 0.6" });
+    draft.forEach((p, i) => {
+      const [x, y] = toSvg(p);
+      el("circle", { cx: x, cy: y, r: i === 0 ? 1.2 : 0.7, fill: i === 0 ? "#fff" : "#111", stroke: "#111", "stroke-width": 0.35 });
+    });
+  }
+  if (cursor) {
+    const [x, y] = toSvg(cursor);
+    el("circle", { cx: x, cy: y, r: 0.5, fill: "#2f6fde" });
+    el("text", { x: x + 1.5, y: y - 1.5, "font-size": 2.2, fill: "#2f6fde" }).textContent = `(${cursor[0]}, ${cursor[1]})`;
+  }
+}
+
+function renderBuildings() {
+  const box = document.getElementById("buildings");
+  if (!buildings.length) { box.innerHTML = '<p class="muted">No buildings yet — draw one on the canvas.</p>'; return; }
+  box.innerHTML = "";
+  buildings.forEach((b, i) => {
+    const d = document.createElement("div");
+    d.className = "bld";
+    d.style.borderLeftColor = color(i);
+    d.innerHTML = `
+      <div class="bld-head">
+        <input type="text" value="${escapeHtml(b.id)}" data-k="id" aria-label="Building id">
+        <button class="x" title="Delete">×</button>
+      </div>
+      <div class="bld-z">
+        <label>Elevation <input type="number" step="1" value="${b.elevation}" data-k="elevation"></label>
+        <label>Height <input type="number" step="1" min="0" value="${b.height}" data-k="height"></label>
+      </div>
+      <div class="muted" style="margin-top:4px">${b.coords.length} corners · top at ${b.elevation + b.height} m</div>`;
+    d.querySelectorAll("input").forEach(inp => inp.addEventListener("change", () => {
+      const k = inp.dataset.k;
+      b[k] = k === "id" ? inp.value.trim() || b.id : Math.round(Number(inp.value) || 0);
+      invalidate(); renderBuildings();
+    }));
+    d.querySelector(".x").addEventListener("click", () => { buildings.splice(i, 1); invalidate(); renderBuildings(); });
+    box.appendChild(d);
+  });
+}
+
+function renderResults(fc) {
+  const box = document.getElementById("results");
+  const feats = fc.features || [];
+  if (!feats.length) { box.innerHTML = '<p class="ok"><b>No clashes</b> — no buildings overlap.</p>'; return; }
+  box.innerHTML = `<p><b>${feats.length}</b> clash${feats.length > 1 ? "es" : ""} found</p>`;
+  feats.forEach((f, i) => {
+    const p = f.properties || {};
+    const ids = p.buildingIds || p.buildings || [];
+    const ring = f.geometry?.coordinates?.[0] || [];
+    const area = Math.abs(ring.reduce((s, [x1, y1], k) => {
+      const [x2, y2] = ring[(k + 1) % ring.length]; return s + x1 * y2 - x2 * y1; }, 0)) / 2;
+    const d = document.createElement("div");
+    d.className = "clash";
+    d.innerHTML = `
+      <div><b>${ids.map(escapeHtml).join(" ↔ ")}</b></div>
+      <div class="muted">z ${p.elevation} → ${p.elevation + p.height} m (height ${p.height} m) · footprint ${+area.toFixed(2)} m² · volume ${+(area * p.height).toFixed(2)} m³</div>`;
+    d.addEventListener("mouseenter", () => { highlighted = i; render(); d.classList.add("hl"); });
+    d.addEventListener("mouseleave", () => { highlighted = -1; render(); d.classList.remove("hl"); });
+    box.appendChild(d);
+  });
+}
+
+function invalidate() {
+  clashes = []; highlighted = -1;
+  document.getElementById("results").innerHTML = '<p class="muted">Inputs changed — compute again.</p>';
+  render();
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+// --- drawing interaction ---
+function finishDraft() {
+  if (draft.length < 3) return;
+  let id;
+  do { id = `building_${nextId++}`; } while (buildings.some(b => b.id === id));
+  buildings.push({ id, elevation: 0, height: 4, coords: draft });
+  draft = [];
+  invalidate(); renderBuildings();
+}
+
+svg.addEventListener("mousemove", ev => { cursor = eventToWorld(ev); render(); });
+svg.addEventListener("mouseleave", () => { cursor = null; render(); });
+svg.addEventListener("click", ev => {
+  const p = eventToWorld(ev);
+  if (draft.length >= 3 && p[0] === draft[0][0] && p[1] === draft[0][1]) return finishDraft();
+  const last = draft[draft.length - 1];
+  if (last && last[0] === p[0] && last[1] === p[1]) return;   // ignore duplicate (e.g. dblclick)
+  draft.push(p); render();
+});
+svg.addEventListener("dblclick", ev => { ev.preventDefault(); finishDraft(); });
+document.addEventListener("keydown", ev => {
+  if (ev.target.tagName === "INPUT") return;
+  if (ev.key === "Enter") finishDraft();
+  if (ev.key === "Escape") { draft = []; render(); }
+  if (ev.key === "Backspace" && draft.length) { draft.pop(); render(); }
+});
+
+// --- build request in the same format as samples/input-sample*.json ---
+function toFeatureCollection() {
+  return {
+    type: "FeatureCollection",
+    features: buildings.map(b => ({
+      type: "Feature",
+      id: b.id,
+      properties: { height: b.height, elevation: b.elevation },
+      geometry: { type: "Polygon", coordinates: [[...b.coords, b.coords[0]]] },  // closed ring
+    })),
+  };
+}
+
+const statusEl = document.getElementById("status");
+function setStatus(html, cls = "") { statusEl.className = cls; statusEl.innerHTML = html; }
+
+document.getElementById("compute").addEventListener("click", async () => {
+  const url = apiInput.value.trim();
+  if (!url) return setStatus("Enter the API URL at the top first.", "err");
+  if (buildings.length < 2) return setStatus("Draw at least two buildings.", "err");
+  const ids = buildings.map(b => b.id);
+  if (new Set(ids).size !== ids.length) return setStatus("Building ids must be unique.", "err");
+  try { localStorage.setItem("clashApiUrl", url); } catch {}
+
+  const body = toFeatureCollection();
+  document.getElementById("reqJson").textContent = JSON.stringify(body, null, 2);
+  document.getElementById("resJson").textContent = "";
+  const btn = document.getElementById("compute");
+  btn.disabled = true;
+  setStatus("Computing…");
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const text = await res.text();
+    let data; try { data = JSON.parse(text); } catch { data = text; }
+    document.getElementById("resJson").textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+    if (!res.ok) {
+      let msg = typeof data === "string" ? data : data.detail ?? data;
+      if (Array.isArray(msg)) msg = msg.map(e => `• ${(e.loc || []).join(".")}: ${e.msg}`).join("\n");
+      else if (typeof msg !== "string") msg = JSON.stringify(msg, null, 2);
+      setStatus(`<b>Error ${res.status}</b>\n${escapeHtml(msg)}`, "err");
+      return;
+    }
+    clashes = data.features || [];
+    renderResults(data); render();
+    setStatus(`Done in ${Math.round(performance.now() - t0)} ms.`, "ok");
+  } catch (e) {
+    setStatus(`<b>Request failed:</b> ${escapeHtml(e.message)}\n(Is the URL right, and does the API allow CORS from this page?)`, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// --- misc buttons ---
+document.getElementById("clearAll").addEventListener("click", () => { buildings = []; draft = []; nextId = 0; invalidate(); renderBuildings(); });
+document.getElementById("loadSample").addEventListener("click", () => {
+  const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  buildings = [
+    { id: "building_0", height: 4, elevation: 0, coords: rect(0, 0, 20, 60) },
+    { id: "building_1", height: 4, elevation: 2, coords: rect(0, 40, 60, 60) },
+    { id: "building_2", height: 4, elevation: 4, coords: rect(40, 0, 60, 60) },
+    { id: "building_3", height: 4, elevation: 6, coords: rect(0, 0, 60, 20) },
+  ];
+  nextId = 4; draft = [];
+  invalidate(); renderBuildings();
+});
+
+render();
+</script>
+</body>
+</html>
